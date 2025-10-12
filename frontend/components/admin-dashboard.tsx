@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
+import { useCall, usePublicClient } from "wagmi"
+import abi from '@/abi.json'
 import {
   Shield,
   Users,
@@ -25,6 +27,7 @@ import {
 import { blockchain } from "@/lib/blockchain"
 import { sampleElection, isElectionActive, getTimeRemaining } from "@/lib/election-data"
 import { toast } from "sonner"
+import { decodeFunctionResult, encodeFunctionData } from "viem"
 
 interface AdminDashboardProps {
   onLogout: () => void
@@ -35,39 +38,96 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [newCandidate, setNewCandidate] = useState({ name: "", party: "", description: "" })
   const [editingElection, setEditingElection] = useState(false)
-  const [electionData, setElectionData] = useState(sampleElection)
-
-  useEffect(() => {
-    if (autoRefresh) {
-      const interval = setInterval(() => {
-        handleRefresh(true)
-      }, 30000) // Refresh every 30 seconds
-      return () => clearInterval(interval)
+    const [electionData, setElectionData] = useState(sampleElection)
+    const [myVotes, setVotes] = useState([0,0,0])
+    const [totalVotes,setTotalVotes]=useState(null)
+    const publicClient = usePublicClient()
+  
+    const handleRefresh = async (silent = false) => {
+      setRefreshing(true)
+      if(!publicClient) return
+  
+      try {
+        const totalVotesPromise = publicClient.readContract({
+          address: process.env.NEXT_PUBLIC_CONTRACT_ADDRESS as `0x${string}`,
+          abi: abi.abi,
+          functionName: 'getTotalVotes',
+        });
+  
+        const votesPromises = electionData.candidates.map(candidate => {
+          return publicClient.readContract({
+            address: process.env.NEXT_PUBLIC_CONTRACT_ADDRESS as `0x${string}`,
+            abi: abi.abi,
+            functionName: 'getVotes',
+            args: [Number.parseInt(candidate.id)],
+          });
+        });
+  
+        const [totalVotesResult, ...votesResults] = await Promise.all([totalVotesPromise, ...votesPromises]);
+  
+        setTotalVotes(Number(totalVotesResult) as any);
+        setVotes(votesResults.map(result => Number(result)) as any);
+  
+        if (!silent) {
+          toast("All election data has been updated")
+        }
+      } catch (error) {
+        console.error("Error reading contract:", error)
+        toast("Error updating election data")
+      } finally {
+        setRefreshing(false)
+      }
     }
-  }, [autoRefresh])
+  
+    useEffect(() => {
+      handleRefresh(true);
+    }, [publicClient]);
+  
+    useEffect(() => {
+      if (autoRefresh) {
+        const interval = setInterval(() => {
+          handleRefresh(true)
+        }, 3000) // Refresh every 30 seconds
+        return () => clearInterval(interval)
+      }
+    }, [autoRefresh, publicClient])
+  
+    const allVotes = blockchain.getAllVotes()
+    const allBlocks = blockchain.getBlockchain()
+    const isChainValid = blockchain.isChainValid()
+    const isActive = isElectionActive(electionData)
+    
+  
+    // Reactively render based on call state
+   
+  
+   
+  const handleExportResults = async (format: "json" | "csv" = "json") => {
+    const totalVotesCasted = myVotes.reduce((acc, cur) => acc + cur, 0);
 
-  const allVotes = blockchain.getAllVotes()
-  const allBlocks = blockchain.getBlockchain()
-  const isChainValid = blockchain.isChainValid()
-  const isActive = isElectionActive(electionData)
+    const candidateNames = await Promise.all(
+      electionData.candidates.map(async (candidate) => {
+        if(!publicClient) return
+        const name = await publicClient.readContract({
+          address: process.env.NEXT_PUBLIC_CONTRACT_ADDRESS as `0x${string}`,
+          abi: abi.abi,
+          functionName: 'candidates',
+          args: [Number.parseInt(candidate.id)],
+        });
+        return name;
+      })
+    );
 
-  const handleRefresh = async (silent = false) => {
-    setRefreshing(true)
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    setRefreshing(false)
-    if (!silent) {
-      toast("All election data has been updated")
-    }
-  }
-
-  const handleExportResults = (format: "json" | "csv" = "json") => {
-    const results = electionData.candidates.map((candidate) => ({
-      name: candidate.name,
-      party: candidate.party,
-      votes: blockchain.getVoteCount(candidate.id),
-      percentage:
-        allVotes.length > 0 ? ((blockchain.getVoteCount(candidate.id) / allVotes.length) * 100).toFixed(2) : "0",
-    }))
+    const results = electionData.candidates.map((candidate, index) => {
+      const votes = myVotes[Number.parseInt(candidate.id)] || 0;
+      return {
+        name: candidateNames[index],
+        party: candidate.party,
+        votes: votes,
+        percentage:
+          totalVotesCasted > 0 ? ((votes / totalVotesCasted) * 100).toFixed(2) : "0",
+      }
+    })
 
     let dataStr: string
     let filename: string
@@ -86,7 +146,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
           results,
           blockchain: {
             totalBlocks: allBlocks.length,
-            totalVotes: allVotes.length,
+            totalVotes: totalVotesCasted,
             isValid: isChainValid,
             exportTime: new Date().toISOString(),
           },
@@ -161,6 +221,10 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
   const voterStats = getVoterStats()
 
+
+  //  if (isLoading) return <p>Loading blockchain data...</p>
+  //   if (error) return <p>Error: {error.message}</p>
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -218,11 +282,11 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Total Votes</p>
-                  <p className="text-2xl font-bold">{allVotes.length}</p>
+                  <p className="text-2xl font-bold">{totalVotes}</p>
                 </div>
                 <Users className="w-8 h-8 text-muted-foreground" />
               </div>
-              <p className="text-xs text-muted-foreground mt-2">{voterStats.participationRate}% participation</p>
+              {/* <p className="text-xs text-muted-foreground mt-2">{voterStats.participationRate}% participation</p> */}
             </CardContent>
           </Card>
 
@@ -288,8 +352,9 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
               <CardContent>
                 <div className="space-y-4">
                   {electionData.candidates.map((candidate) => {
-                    const votes = blockchain.getVoteCount(candidate.id)
-                    const percentage = allVotes.length > 0 ? ((votes / allVotes.length) * 100).toFixed(1) : "0"
+                    const votes = myVotes[Number.parseInt(candidate.id)]
+                    const totalVotesCasted = myVotes.reduce((acc, cur) => acc + cur, 0);
+                    const percentage = totalVotesCasted > 0 ? ((votes / totalVotesCasted) * 100).toFixed(1) : "0"
 
                     return (
                       <div key={candidate.id} className="flex items-center justify-between p-4 border rounded-lg">
@@ -449,7 +514,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 <CardContent>
                   <div className="space-y-3">
                     {electionData.candidates.map((candidate) => {
-                      const votes = blockchain.getVoteCount(candidate.id)
+                      const vote = myVotes[Number.parseInt(candidate.id)] || 0
                       return (
                         <div key={candidate.id} className="flex items-center justify-between p-4 border rounded-lg">
                           <div className="flex-1">
@@ -465,13 +530,13 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
                           </div>
                           <div className="flex items-center gap-3">
                             <div className="text-right">
-                              <p className="font-medium">{votes} votes</p>
+                              <p className="font-medium">{vote} votes</p>
                             </div>
                             <Button
                               variant="outline"
                               size="sm"
                               onClick={() => handleRemoveCandidate(candidate.id)}
-                              disabled={votes > 0}
+                              disabled={vote > 0}
                             >
                               <Trash2 className="w-4 h-4" />
                             </Button>

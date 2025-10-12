@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { VotingHeader } from "@/components/voting-header"
 import { WalletConnector } from "@/components/wallet-connector"
 import { EligibilityValidator } from "@/components/eligibility-validator"
-import { ElectionStatus } from "@/components/election-status"
+// import { ElectionStatus } from "@/components/election-status"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { BarChart3, Shield, Settings, User, Download } from "lucide-react"
@@ -19,13 +19,14 @@ import { VotingProgress } from "@/components/voting-progress"
 import { BlockchainExplainer } from "@/components/blockchain-explainer"
 import { CryptographicBallot } from "@/components/cryptographic-ballot"
 import { ConsensusValidator } from "@/components/consensus-validator"
-import type { WalletConnection } from "@/lib/mock-wallet"
+
 import { SmartContractService, type Candidate } from "@/lib/smart-contract"
-import { useAccount, useDisconnect } from "wagmi"
+import { useAccount, useDisconnect, usePublicClient, useSwitchChain } from "wagmi"
+import abi from "@/abi.json"
+import { Capacitor } from '@capacitor/core';
 
 export default function VotingApp() {
   const [showOnboarding, setShowOnboarding] = useState(true)
-  const [walletConnection, setWalletConnection] = useState<WalletConnection | null>(null)
   const [isEligible, setIsEligible] = useState<boolean | null>(null)
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [selectedCandidate, setSelectedCandidate] = useState<number | null>(null)
@@ -38,10 +39,22 @@ export default function VotingApp() {
   const [showVoterDashboard, setShowVoterDashboard] = useState(false)
   const [showConsensusValidation, setShowConsensusValidation] = useState(false)
   const [consensusComplete, setConsensusComplete] = useState(false)
+  const [isNative, setIsNative] = useState(false);
   const disconnect=useDisconnect()
   const account=useAccount()
+  const { chains, switchChain } = useSwitchChain()
   
   const contractService = new SmartContractService()
+
+  useEffect(() => {
+    if (account.isConnected && account.chainId !== chains[0].id) {
+      switchChain({ chainId: chains[0].id })
+    }
+  }, [account.isConnected, account.chainId, chains, switchChain]);
+
+  useEffect(() => {
+    setIsNative(Capacitor.isNativePlatform());
+  }, []);
 
   useEffect(() => {
     const hasSeenOnboarding = localStorage.getItem("hasSeenOnboarding")
@@ -70,10 +83,6 @@ export default function VotingApp() {
     localStorage.setItem("hasSeenOnboarding", "true")
   }
 
-  const handleWalletConnected = (connection: WalletConnection) => {
-    setWalletConnection(connection)
-    toast("Proceeding to eligibility validation...")
-  }
 
   const handleEligibilityValidated = (eligible: boolean) => {
     setIsEligible(eligible)
@@ -89,13 +98,13 @@ export default function VotingApp() {
   }
 
   const handleConfirmVote = async () => {
-    if (!selectedCandidate || !walletConnection || hasVoted) return
+    if (!selectedCandidate || !account.isConnected || hasVoted) return
 
     setIsSubmittingVote(true)
     setShowConfirmation(false)
 
     try {
-      const result = await contractService.submitVote(selectedCandidate, walletConnection.address)
+      const result = await contractService.submitVote(selectedCandidate, account.address as string)
 
       if (result.success && result.txHash) {
         setTransactionHash(result.txHash)
@@ -171,7 +180,6 @@ export default function VotingApp() {
   }
 
   const handleLogout = () => {
-    setWalletConnection(null)
     setIsEligible(null)
     setHasVoted(false)
     setVoteSubmitted(false)
@@ -205,7 +213,7 @@ export default function VotingApp() {
         <VotingHeader />
         <main className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-8">
           <div className="flex justify-center">
-            <WalletConnector onWalletConnected={handleWalletConnected} />
+            <WalletConnector />
           </div>
         </main>
       </div>
@@ -255,7 +263,7 @@ export default function VotingApp() {
   const totalVotes = candidates.reduce((sum, c) => sum + c.voteCount, 0)
 
   const getCurrentStep = () => {
-    if (!walletConnection) return "authenticate"
+    if (!account.isConnected) return "authenticate"
     // if (isEligible === null) return "validate"
     if (!hasVoted && isActive) return "vote"
     if (hasVoted) return "verify"
@@ -281,48 +289,50 @@ export default function VotingApp() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <NotificationCenter userId={account.address} />
-            <Button variant="outline" size="sm" onClick={handleProfileToggle} className="h-9 bg-transparent">
-              <User className="w-4 h-4 mr-2" />
-              <span className="hidden sm:inline">{showVoterDashboard ? "Hide Profile" : "My Profile"}</span>
-              <span className="sm:hidden">Profile</span>
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setShowResults(!showResults)} className="h-9">
-              <BarChart3 className="w-4 h-4 mr-2" />
-              <span className="hidden sm:inline">{showResults ? "Hide Results" : "View Results"}</span>
-              <span className="sm:hidden">Results</span>
-            </Button>
-            {showResults && (
-              <Button variant="outline" size="sm" onClick={exportResults} className="h-9 bg-transparent">
-                <Download className="w-4 h-4 mr-2" />
-                <span className="hidden sm:inline">Export CSV</span>
-                <span className="sm:hidden">Export</span>
-              </Button>
+            {!isNative && (
+              <>
+                <NotificationCenter userId={account.address} />
+                <Button variant="outline" size="sm" onClick={handleProfileToggle} className="h-9 bg-transparent">
+                  <User className="w-4 h-4 mr-2" />
+                  <span className="hidden sm:inline">{showVoterDashboard ? "Hide Profile" : "My Profile"}</span>
+                  <span className="sm:hidden">Profile</span>
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setShowResults(!showResults)} className="h-9">
+                  <BarChart3 className="w-4 h-4 mr-2" />
+                  <span className="hidden sm:inline">{showResults ? "Hide Results" : "View Results"}</span>
+                  <span className="sm:hidden">Results</span>
+                </Button>
+                {showResults && (
+                  <Button variant="outline" size="sm" onClick={exportResults} className="h-9 bg-transparent">
+                    <Download className="w-4 h-4 mr-2" />
+                    <span className="hidden sm:inline">Export CSV</span>
+                    <span className="sm:hidden">Export</span>
+                  </Button>
+                )}
+                <Link href="/verify">
+                  <Button variant="outline" size="sm" className="h-9 bg-transparent">
+                    <Shield className="w-4 h-4 mr-2" />
+                    <span className="hidden sm:inline">Verify Results</span>
+                    <span className="sm:hidden">Verify</span>
+                  </Button>
+                </Link>
+                <Link href="/admin">
+                  <Button variant="outline" size="sm" className="h-9 bg-transparent">
+                    <Settings className="w-4 h-4 mr-2" />
+                    <span className="hidden sm:inline">Admin</span>
+                    <span className="sm:hidden">Admin</span>
+                  </Button>
+                </Link>
+                <Button variant="outline" size="sm" onClick={()=>disconnect.disconnect()} className="h-9 bg-transparent">
+                  <span className="hidden sm:inline">Disconnect</span>
+                  <span className="sm:hidden">Exit</span>
+                </Button>
+              </>
             )}
-            <Link href="/verify">
-              <Button variant="outline" size="sm" className="h-9 bg-transparent">
-                <Shield className="w-4 h-4 mr-2" />
-                <span className="hidden sm:inline">Verify Results</span>
-                <span className="sm:hidden">Verify</span>
-              </Button>
-            </Link>
-            <Link href="/admin">
-              <Button variant="outline" size="sm" className="h-9 bg-transparent">
-                <Settings className="w-4 h-4 mr-2" />
-                <span className="hidden sm:inline">Admin</span>
-                <span className="sm:hidden">Admin</span>
-              </Button>
-            </Link>
-            <Button variant="outline" size="sm" onClick={()=>disconnect.disconnect()} className="h-9 bg-transparent">
-              <span className="hidden sm:inline">Disconnect</span>
-              <span className="sm:hidden">Exit</span>
-            </Button>
           </div>
         </div>
 
         <VotingProgress currentStep={getCurrentStep()} hasVoted={hasVoted} />
-
-        <ElectionStatus election={sampleElection} />
 
         <BlockchainExplainer hasVoted={hasVoted} voterId={account.address} />
 
@@ -397,10 +407,10 @@ export default function VotingApp() {
           </div>
         )}
 
-        {showVoterDashboard && walletConnection && (
+        {showVoterDashboard && account.isConnected && account.address && (
           <div className="mb-6">
-            {/* {console.log("[v0] Rendering VoterDashboard for:", walletConnection.address)} */}
-            <VoterDashboard voterId={getVoterIdFromWallet(walletConnection.address)} />
+            {/* {console.log("[v0] Rendering VoterDashboard for:", account.address)} */}
+            <VoterDashboard voterId={getVoterIdFromWallet(account.address)} />
           </div>
         )}
 

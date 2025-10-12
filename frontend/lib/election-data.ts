@@ -2,19 +2,19 @@ import type { Election, Candidate } from "./blockchain"
 
 export const sampleCandidates: Candidate[] = [
   {
-    id: "candidate-1",
+    id: "0",
     name: "Alice Johnson",
     party: "Progressive Party",
     description: "Focused on healthcare reform and environmental sustainability",
   },
   {
-    id: "candidate-2",
+    id:"1",
     name: "Bob Smith",
     party: "Unity Coalition",
     description: "Advocating for economic growth and education investment",
   },
   {
-    id: "candidate-3",
+    id: "2",
     name: "Carol Davis",
     party: "Independent",
     description: "Promoting transparency and government accountability",

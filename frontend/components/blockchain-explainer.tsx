@@ -2,14 +2,12 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Shield, Eye, Lock, CheckCircle } from "lucide-react"
+import { Shield, Eye, Lock, CheckCircle, RefreshCw } from "lucide-react"
 import { blockchain } from "@/lib/blockchain"
-import { useCall } from "wagmi"
-import { get } from "http"
-import { useEffect, useState } from "react"
-import { decodeFunctionResult, encodeFunctionData } from "viem"
-import  abi from "@/abi.json"
-import { usePublicClient } from "wagmi"
+import { useReadContract } from "wagmi"
+import { useEffect } from "react"
+import abi from "@/abi.json"
+import { Button } from "./ui/button"
 
 interface BlockchainExplainerProps {
   hasVoted: boolean
@@ -17,23 +15,14 @@ interface BlockchainExplainerProps {
 }
 
 export function BlockchainExplainer({ hasVoted, voterId }: BlockchainExplainerProps) {
-  const [totalVotes,setTotalVotes] =useState(null) 
   const totalBlocks = blockchain.getBlockchain().length
   const isChainValid = blockchain.isChainValid()
-   const publicClient = usePublicClient()
-  const data = encodeFunctionData({
-  abi: abi.abi,
-  functionName: 'getTotalVotes',
-  // args: [0], // e.g. index 0 for "Alice"
-})
 
-
-  const { data: result, isLoading, error ,refetch} = useCall({
-    account: "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
-    to: "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-    data,
-  })
-
+  const { data: totalVotes, isLoading, error, refetch } = useReadContract({
+    address: process.env.NEXT_PUBLIC_CONTRACT_ADDRESS as `0x${string}`,
+    abi: abi.abi,
+    functionName: 'getTotalVotes',
+  });
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -42,36 +31,21 @@ export function BlockchainExplainer({ hasVoted, voterId }: BlockchainExplainerPr
     return () => clearInterval(interval)
   }, [refetch])
 
-  if (result) {
-//   //   const decoded = decodeFunctionResult({
-//   // abi: abi.abi,
-//   // functionName: 'candidates',  // must match your contract’s function
-//   // data: result.data as `0x${string}`,
-// })
-    // console.log("Decoded data:", decoded)
-if(!publicClient) return
-    publicClient.readContract({
-  address: "0x57Eb6613b2B7F1C32ed1B94D14304dEcd10bb4e4",
-  abi: abi.abi,
-  functionName: 'getTotalVotes',
-}).then((result) => {
-  console.log("Total votes from contract:", result)
-  setTotalVotes(Number(result) as any)
-}).catch((error) => {
-  console.error("Error reading contract:", error)
-})
-  }
-
-  // Reactively render based on call state
   if (isLoading) return <p>Loading blockchain data...</p>
   if (error) return <p>Error: {error.message}</p>
 
   return (
     <Card className="mb-6 border-primary/20">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Shield className="w-5 h-5 text-primary" />
-          Blockchain Security Status
+        <CardTitle className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Shield className="w-5 h-5 text-primary" />
+            Blockchain Security Status
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Refresh
+          </Button>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -81,7 +55,7 @@ if(!publicClient) return
             <p className="text-sm text-muted-foreground">Blocks</p>
           </div>
           <div className="text-center p-3 border rounded-lg">
-            <p className="text-2xl font-bold text-primary">{totalVotes}</p>
+            <p className="text-2xl font-bold text-primary">{Number(totalVotes)}</p>
             <p className="text-sm text-muted-foreground">Votes</p>
           </div>
           <div className="text-center p-3 border rounded-lg">

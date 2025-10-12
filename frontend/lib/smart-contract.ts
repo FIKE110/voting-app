@@ -16,8 +16,10 @@ export class SmartContractService {
   private contractABI: any[]
 
   constructor() {
-    // In a real implementation, these would come from environment variables
-    this.contractAddress = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "0x742d35Cc6634C0532925a3b8D0C9e3e0C8b4C8eB"
+    if (!process.env.NEXT_PUBLIC_CONTRACT_ADDRESS) {
+      throw new Error("NEXT_PUBLIC_CONTRACT_ADDRESS is not set");
+    }
+    this.contractAddress = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS
     this.contractABI = [
       {
         inputs: [{ type: "uint256", name: "candidateId" }],
@@ -86,10 +88,7 @@ export class SmartContractService {
     // Simulate eligibility checks
     return new Promise((resolve) => {
       setTimeout(() => {
-        const mockRegisteredAddresses = [
-          "0x742d35Cc6634C0532925a3b8D0C9e3e0C8b4C8eB",
-          "0x8ba1f109551bD432803012645Hac136c0532925a",
-        ]
+        const mockRegisteredAddresses = (process.env.NEXT_PUBLIC_MOCK_REGISTERED_ADDRESSES || "").split(",");
 
         const isRegistered =
           mockRegisteredAddresses.includes(walletAddress) || walletAddress.toLowerCase().includes("0x")

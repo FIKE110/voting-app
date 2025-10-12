@@ -42,10 +42,10 @@ export function CryptographicBallot({
     try {
       // setCandidateId(id)
       await writeContract({
-        address: "0x57Eb6613b2B7F1C32ed1B94D14304dEcd10bb4e4",
+        address: process.env.NEXT_PUBLIC_CONTRACT_ADDRESS as `0x${string}`,
         abi:abi.abi,
         functionName: "vote",
-        args: [id],
+        args: [id - 1],
       })
     } catch (err) {
       console.error("Vote failed:", err)
